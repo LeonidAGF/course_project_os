@@ -26,4 +26,4 @@ int64_t user_login(user_bd *b, const char *name,const unsigned char *identity, s
 
 void user_logout(user_bd *b, const char *name);
 
-user *user_bd_find_by_name(user_bd *b, const char *name);
+user* user_bd_find_by_name(user_bd *b, const char *name);

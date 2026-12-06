@@ -1,9 +1,7 @@
 #include "user.h"
-
 #include <time.h>
 #include <stdlib.h>
 #include <string.h>
-
 
 void user_bd_init(user_bd *b) {
     b->capacity = 1;
@@ -41,14 +39,15 @@ int64_t user_login(user_bd *b, const char *name, const unsigned char *identity, 
         b->users[b->size].identity[i] = identity[i];
     }
     b->size++;
+    return id;
 }
 
 void user_logout(user_bd *b, const char *name) {
     for (size_t i = 0; i < b->size; i++) {
         if (strcmp(b->users[i].name, name) == 0) {
             free(b->users[i].name);
-            for (size_t j = i+1; j < b->size; j++) {
-                b->users[j-1] = b->users[j];
+            for (size_t j = i + 1; j < b->size; j++) {
+                b->users[j - 1] = b->users[j];
             }
             break;
         }
@@ -61,4 +60,5 @@ user *user_bd_find_by_name(user_bd *b, const char *name) {
             return b->users + i;
         }
     }
+    return NULL;
 }

@@ -19,11 +19,10 @@ include(FetchContent)
 FetchContent_Declare(zeromq GIT_REPOSITORY https://github.com/zeromq/libzmq.git GIT_TAG v4.3.5 )
 FetchContent_MakeAvailable(zeromq)
 
+target_link_libraries(lib PUBLIC libzmq)
+
 add_executable(client client.c)
 add_executable(server server.c)
 
 target_link_libraries(client PRIVATE lib)
 target_link_libraries(server PRIVATE lib)
-
-target_link_libraries(server PRIVATE libzmq)
-target_link_libraries(client PRIVATE libzmq)

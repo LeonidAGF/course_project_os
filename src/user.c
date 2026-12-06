@@ -30,13 +30,6 @@ void user_bd_free(user_bd *b) {
     b->next_id = 1;
 }
 
-bool grow(user_bd *b) {
-    b->capacity = b->capacity >= 1 ? b->capacity * 2 : 1;
-    user *tmp = (user *) realloc(b->users, (size_t) b->capacity * sizeof(user));
-    b->users = tmp;
-    return true;
-}
-
 int64_t user_login(user_bd *b, const char *name, const unsigned char *identity, size_t identity_len) {
     if (b == NULL || !name_ok(name) || identity == NULL)
         return 0;

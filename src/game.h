@@ -22,7 +22,7 @@ typedef enum {
 } game_shot;
 
 typedef struct {
-    enum game_cell cells[GAME_FIELD_SIZE][GAME_FIELD_SIZE];
+    game_cell cells[GAME_FIELD_SIZE][GAME_FIELD_SIZE];
     int ships_left;
 } map;
 

@@ -3,13 +3,11 @@
 #include <string.h>
 #include <zmq.h>
 
-int set_int(void *sock, int opt, int val)
-{
+int set_int(void *sock, int opt, int val) {
     return zmq_setsockopt(sock, opt, &val, sizeof(val));
 }
 
-void drain_more(void *sock)
-{
+void drain_more(void *sock) {
     zmq_msg_t m;
     while (zmq_msg_init(&m) == 0 && zmq_msg_recv(&m, sock, ZMQ_DONTWAIT) == 0) {
         int more = 0;
@@ -22,9 +20,8 @@ void drain_more(void *sock)
     zmq_msg_close(&m);
 }
 
-net_server *server_create(const char *endpoint)
-{
-    net_server *s = (net_server *)calloc(1, sizeof(net_server));
+net_server *server_create(const char *endpoint) {
+    net_server *s = (net_server *) calloc(1, sizeof(net_server));
     if (s == NULL)
         return NULL;
     s->c = zmq_ctx_new();
@@ -49,8 +46,7 @@ net_server *server_create(const char *endpoint)
     return s;
 }
 
-void server_destroy(net_server *s)
-{
+void server_destroy(net_server *s) {
     if (s == NULL)
         return;
     zmq_close(s->socket);
@@ -58,8 +54,8 @@ void server_destroy(net_server *s)
     free(s);
 }
 
-int server_recv(net_server *s, unsigned char *identity, size_t *identity_len,size_t identity_cap, char *msg, size_t msg_cap, int timeout_ms)
-{
+int server_recv(net_server *s, unsigned char *identity, size_t *identity_len, size_t identity_cap, char *msg,
+                size_t msg_cap, int timeout_ms) {
     zmq_msg_t part;
     int rc;
 
@@ -74,9 +70,10 @@ int server_recv(net_server *s, unsigned char *identity, size_t *identity_len,siz
     zmq_msg_init(&part);
     rc = zmq_msg_recv(&part, s->socket, 0);
     if (rc < 0) {
-        zmq_msg_close(&part); return (errno == EAGAIN) ? 0 : -1;
+        zmq_msg_close(&part);
+        return (errno == EAGAIN) ? 0 : -1;
     }
-    size_t len = (size_t)zmq_msg_size(&part);
+    size_t len = (size_t) zmq_msg_size(&part);
     if (len > identity_cap)
         len = identity_cap;
     memcpy(identity, zmq_msg_data(&part), len);
@@ -94,10 +91,11 @@ int server_recv(net_server *s, unsigned char *identity, size_t *identity_len,siz
     zmq_msg_init(&part);
     rc = zmq_msg_recv(&part, s->socket, 0);
     if (rc < 0) {
-        zmq_msg_close(&part); return -1;
+        zmq_msg_close(&part);
+        return -1;
     }
 
-    len = (size_t)zmq_msg_size(&part);
+    len = (size_t) zmq_msg_size(&part);
     if (len >= msg_cap)
         len = msg_cap - 1;
     memcpy(msg, zmq_msg_data(&part), len);
@@ -108,8 +106,7 @@ int server_recv(net_server *s, unsigned char *identity, size_t *identity_len,siz
     return 1;
 }
 
-int server_reply(net_server *s, const unsigned char *identity, size_t identity_len,const char *msg)
-{
+int server_reply(net_server *s, const unsigned char *identity, size_t identity_len, const char *msg) {
     if (s == NULL || identity == NULL || msg == NULL)
         return -1;
     if (zmq_send(s->socket, identity, identity_len, ZMQ_SNDMORE) < 0)
@@ -119,15 +116,13 @@ int server_reply(net_server *s, const unsigned char *identity, size_t identity_l
     return zmq_send(s->socket, msg, strlen(msg), 0) < 0 ? -1 : 1;
 }
 
-int server_push(net_server *s, const unsigned char *identity, size_t identity_len,const char *msg)
-{
+int server_push(net_server *s, const unsigned char *identity, size_t identity_len, const char *msg) {
     return server_reply(s, identity, identity_len, msg);
 }
 
 
-net_client *client_create(const char *endpoint, const char *identity_name)
-{
-    net_client *c = (net_client *)calloc(1, sizeof(net_client));
+net_client *client_create(const char *endpoint, const char *identity_name) {
+    net_client *c = (net_client *) calloc(1, sizeof(net_client));
     if (c == NULL)
         return NULL;
     c->c = zmq_ctx_new();
@@ -158,8 +153,7 @@ net_client *client_create(const char *endpoint, const char *identity_name)
     return c;
 }
 
-void client_destroy(net_client *c)
-{
+void client_destroy(net_client *c) {
     if (c == NULL)
         return;
     zmq_close(c->socket);
@@ -167,15 +161,13 @@ void client_destroy(net_client *c)
     free(c);
 }
 
-int client_send(net_client *c, const char *msg)
-{
+int client_send(net_client *c, const char *msg) {
     if (c == NULL || msg == NULL)
         return -1;
     return zmq_send(c->socket, msg, strlen(msg), 0) < 0 ? -1 : 1;
 }
 
-int client_recv(net_client *c, char *msg, size_t cap, int timeout_ms)
-{
+int client_recv(net_client *c, char *msg, size_t cap, int timeout_ms) {
     zmq_msg_t part;
     int rc;
 
@@ -188,9 +180,10 @@ int client_recv(net_client *c, char *msg, size_t cap, int timeout_ms)
     zmq_msg_init(&part);
     rc = zmq_msg_recv(&part, c->socket, 0);
     if (rc < 0) {
-        zmq_msg_close(&part); return (errno == EAGAIN) ? 0 : -1;
+        zmq_msg_close(&part);
+        return (errno == EAGAIN) ? 0 : -1;
     }
-    size_t len = (size_t)zmq_msg_size(&part);
+    size_t len = (size_t) zmq_msg_size(&part);
     if (len >= cap) len = cap - 1;
     memcpy(msg, zmq_msg_data(&part), len);
     msg[len] = '\0';

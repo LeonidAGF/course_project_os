@@ -62,7 +62,7 @@ int64_t user_login(user_bd *b, const char *name, const unsigned char *identity, 
     return id;
 }
 
-void user_bd_logout(user_bd *b, const char *name) {
+void user_logout(user_bd *b, const char *name) {
     if (b == NULL || !name_ok(name))
         return;
     for (size_t i = 0; i < (size_t) b->size; i++) {

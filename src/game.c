@@ -110,7 +110,7 @@ void ship_mark_sunk(map *f, int x, int y) {
     }
 }
 
-game_shot game_shoot(map *f, int x, int y) {
+game_shot shoot(map *f, int x, int y) {
     game_cell c = f->cells[y][x];
     if (c == CELL_MISS || c == CELL_HIT || c == CELL_SUNK)
         return SHOT_ALREADY;

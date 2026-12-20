@@ -1,7 +1,7 @@
 #include "game.h"
 #include <string.h>
 
-bool in_bounds(int x, int y) {
+static bool in_bounds(int x, int y) {
     return x >= 0 && x < GAME_FIELD_SIZE && y >= 0 && y < GAME_FIELD_SIZE;
 }
 
@@ -9,7 +9,7 @@ void game_field_init(map *m) {
     memset(m, 0, sizeof(*m));
 }
 
-bool cell_is_buildable(const map *f, int x, int y) {
+static bool cell_is_buildable(const map *f, int x, int y) {
     if (!in_bounds(x, y) || f->cells[y][x] != CELL_EMPTY)
         return false;
 
@@ -24,7 +24,7 @@ bool cell_is_buildable(const map *f, int x, int y) {
     return true;
 }
 
-bool ship_fits(const map *f, int x, int y, int len, bool horiz) {
+static bool ship_fits(const map *f, int x, int y, int len, bool horiz) {
     for (int i = 0; i < len; i++) {
         int cx = horiz ? x + i : x;
         int cy = horiz ? y : y + i;
@@ -60,14 +60,16 @@ int ship_alive_cells(const map *f, int x, int y) {
     stack[top][1] = y;
     top++;
 
-    int count = 0;
+    int alive_count = 0;
     while (top > 0) {
         top--;
         int cx = stack[top][0], cy = stack[top][1];
         if (seen[cy][cx])
             continue;
         seen[cy][cx] = true;
-        count++;
+        if (f->cells[cy][cx] == CELL_SHIP) {
+            alive_count++;
+        }
         for (int d = 0; d < 4; d++) {
             static const int dirs[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
             int nx = cx + dirs[d][0], ny = cy + dirs[d][1];
@@ -79,10 +81,10 @@ int ship_alive_cells(const map *f, int x, int y) {
             }
         }
     }
-    return count;
+    return alive_count;
 }
 
-void ship_mark_sunk(map *f, int x, int y) {
+static void ship_mark_sunk(map *f, int x, int y) {
     int stack[GAME_FIELD_SIZE * GAME_FIELD_SIZE][2];
     int top = 0;
     bool seen[GAME_FIELD_SIZE][GAME_FIELD_SIZE];

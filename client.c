@@ -70,9 +70,13 @@ static int str_cat_char(str_t *s, char ch) {
 }
 
 static int str_cat_int(str_t *s, int value) {
-    char buf[32];
-    int n = snprintf(buf, sizeof(buf), "%d", value);
-    return n >= 0 && str_cat_bytes(s, buf, (size_t)n);
+    int n = snprintf(NULL, 0, "%d", value);
+    if (n < 0) return 0;
+    if (!str_reserve(s, (size_t)n)) return 0;
+    snprintf(s->data + s->len, (size_t)(n + 1), "%d", value);
+    s->len += (size_t)n;
+    s->data[s->len] = '\0';
+    return 1;
 }
 
 static void read_line(str_t *line) {
@@ -100,6 +104,9 @@ static int two_ints(const char *p, int *a, int *b) {
     int value = 0;
     int sign = 1;
     int have = 0;
+
+    *a = 0;
+    *b = 0;
 
     for (;;) {
         unsigned char ch = (unsigned char)*p;
@@ -291,20 +298,42 @@ static void send_simple(net_client *c, const char *text) {
 }
 
 int main(int argc, char **argv) {
-    const char *endpoint =
-        argc > 1 ? argv[1] : "tcp://127.0.0.1:1111";
+    const char *endpoint = argc > 1 ? argv[1] : "tcp://127.0.0.1:1111";
 
-    const char *me =
-        argc > 2 ? argv[2] : "player";
+    str_t login_name;
+    str_init(&login_name);
 
-    net_client *c = client_create(endpoint, me);
-    if (c == NULL) {
-        fprintf(stderr, "connect failed: %s\n", endpoint);
+    if (argc > 2) {
+        str_cat_cstr(&login_name, argv[2]);
+    } else {
+        printf("Enter your login: ");
+        fflush(stdout);
+        for (;;) {
+            int ch = getchar();
+            if (ch == EOF || ch == '\n') break;
+            if (ch == '\r') continue;
+            if (!str_cat_char(&login_name, (char)ch)) break;
+        }
+    }
+
+    if (login_name.len == 0) {
+        fprintf(stderr, "Login cannot be empty\n");
+        str_free(&login_name);
         return 1;
     }
 
-    printf("connected %s as %s\n", endpoint, me);
+    net_client *c = client_create(endpoint, login_name.data);
+    if (c == NULL) {
+        fprintf(stderr, "connect failed: %s\n", endpoint);
+        str_free(&login_name);
+        return 1;
+    }
+
+    printf("connected %s as %s\n", endpoint, login_name.data);
     view_reset();
+
+    send_login(c, login_name.data);
+    str_free(&login_name);
 
     str_t line;
     str_init(&line);
@@ -323,8 +352,7 @@ int main(int argc, char **argv) {
         if (line.len == 0 && feof(stdin))
             break;
 
-        if (strcmp(line.data, "q") == 0 ||
-            strcmp(line.data, "quit") == 0) {
+        if (strcmp(line.data, "q") == 0 || strcmp(line.data, "quit") == 0) {
             send_simple(c, "QUIT\n");
             break;
         }

@@ -3,7 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-bool grow(lobby_bd *b) {
+static bool grow(lobby_bd *b) {
     int64_t new_cap = b->capacity >= 4 ? b->capacity * 2 : 4;
     if (new_cap < b->size + 1)
         new_cap = b->size + 1;
@@ -15,14 +15,14 @@ bool grow(lobby_bd *b) {
     return true;
 }
 
-lobby *find_by_id(lobby_bd *b, int64_t id) {
+static lobby *find_by_id(lobby_bd *b, int64_t id) {
     for (int64_t i = 0; i < b->size; i++)
         if (b->lobbys[i].id == id)
             return &b->lobbys[i];
     return NULL;
 }
 
-lobby *room_of_user(lobby_bd *b, int64_t user_id) {
+static lobby *room_of_user(lobby_bd *b, int64_t user_id) {
     for (int64_t i = 0; i < b->size; i++)
         for (int k = 0; k < b->lobbys[i].users_count; k++)
             if (b->lobbys[i].users[k] == user_id)

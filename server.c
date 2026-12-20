@@ -12,7 +12,6 @@
 #include "src/lobby.h"
 #include "src/game.h"
 
-#define ID_MAX 256
 #define MAX_CONN 64
 #define MAX_MATCH 64
 
@@ -78,9 +77,13 @@ static int str_cat_char(str_t *s, char ch) {
 }
 
 static int str_cat_int64(str_t *s, int64_t value) {
-    char buf[32];
-    int n = snprintf(buf, sizeof(buf), "%lld", (long long)value);
-    return n >= 0 && str_cat_bytes(s, buf, (size_t)n);
+    int n = snprintf(NULL, 0, "%lld", (long long)value);
+    if (n < 0) return 0;
+    if (!str_reserve(s, (size_t)n)) return 0;
+    snprintf(s->data + s->len, (size_t)(n + 1), "%lld", (long long)value);
+    s->len += (size_t)n;
+    s->data[s->len] = '\0';
+    return 1;
 }
 
 static int str_equals(const str_t *s, const char *text) {
@@ -117,8 +120,7 @@ static void scan_int64(const char *p, int64_t *out) {
         p++;
     }
 
-    if (have)
-        *out = value * sign;
+    *out = have ? (value * sign) : 0;
 }
 
 static int two_ints(const char *p, int *a, int *b) {
@@ -126,6 +128,9 @@ static int two_ints(const char *p, int *a, int *b) {
     int value = 0;
     int sign = 1;
     int have = 0;
+
+    *a = 0;
+    *b = 0;
 
     for (;;) {
         unsigned char ch = (unsigned char)*p;
@@ -179,10 +184,51 @@ static void scan_name(str_t *dst, const char *p) {
 }
 
 typedef struct {
+    unsigned char *data;
+    size_t len;
+    size_t cap;
+} identity_t;
+
+static void identity_init(identity_t *id) {
+    id->data = NULL;
+    id->len = 0;
+    id->cap = 0;
+}
+
+static void identity_free(identity_t *id) {
+    free(id->data);
+    id->data = NULL;
+    id->len = 0;
+    id->cap = 0;
+}
+
+static int identity_reserve(identity_t *id, size_t add) {
+    if (add > SIZE_MAX - id->len) return 0;
+    size_t need = id->len + add;
+    if (need <= id->cap) return 1;
+    size_t nc = id->cap ? id->cap : 64;
+    while (nc < need) {
+        if (nc > SIZE_MAX / 2) return 0;
+        nc *= 2;
+    }
+    unsigned char *p = (unsigned char *)realloc(id->data, nc);
+    if (p == NULL) return 0;
+    id->data = p;
+    id->cap = nc;
+    return 1;
+}
+
+static int identity_copy(identity_t *id, const unsigned char *src, size_t n) {
+    if (!identity_reserve(id, n)) return 0;
+    memcpy(id->data + id->len, src, n);
+    id->len += n;
+    return 1;
+}
+
+typedef struct {
     int active;
     str_t name;
-    unsigned char identity[ID_MAX];
-    size_t identity_len;
+    identity_t identity;
     int64_t uid;
     int64_t room;
     int slot;
@@ -205,15 +251,13 @@ static int match_count = 0;
 
 static int recv_request(
     net_server *s,
-    unsigned char *identity,
-    size_t *identity_len,
-    size_t identity_cap,
+    identity_t *id,
     str_t *msg
 ) {
     zmq_msg_t frame;
     int rc;
 
-    *identity_len = 0;
+    id->len = 0;
     msg->len = 0;
     if (msg->data != NULL)
         msg->data[0] = '\0';
@@ -226,11 +270,10 @@ static int recv_request(
     }
 
     size_t id_len = zmq_msg_size(&frame);
-    if (id_len > identity_cap)
-        id_len = identity_cap;
-
-    memcpy(identity, zmq_msg_data(&frame), id_len);
-    *identity_len = id_len;
+    if (!identity_copy(id, zmq_msg_data(&frame), id_len)) {
+        zmq_msg_close(&frame);
+        return -1;
+    }
     zmq_msg_close(&frame);
 
     zmq_msg_init(&frame);
@@ -271,30 +314,26 @@ static int recv_request(
 
 static int send_to_identity(
     net_server *s,
-    const unsigned char *identity,
-    size_t identity_len,
+    const identity_t *id,
     const char *msg
 ) {
-    if (zmq_send(s->socket, identity, identity_len, ZMQ_SNDMORE) < 0)
+    if (zmq_send(s->socket, id->data, id->len, ZMQ_SNDMORE) < 0)
         return -1;
 
     return zmq_send(s->socket, msg, strlen(msg), 0) < 0 ? -1 : 1;
 }
 
 static int send_to_conn(net_server *s, const conn_t *c, const char *msg) {
-    return send_to_identity(s, c->identity, c->identity_len, msg);
+    return send_to_identity(s, &c->identity, msg);
 }
 
-static conn_t *conn_by_identity(
-    const unsigned char *identity,
-    size_t identity_len
-) {
+static conn_t *conn_by_identity(const identity_t *id) {
     for (int i = 0; i < conn_count; i++) {
         if (!conns[i].active)
             continue;
 
-        if (conns[i].identity_len == identity_len &&
-            memcmp(conns[i].identity, identity, identity_len) == 0)
+        if (conns[i].identity.len == id->len &&
+            memcmp(conns[i].identity.data, id->data, id->len) == 0)
             return &conns[i];
     }
 
@@ -386,17 +425,15 @@ static void push_other(
 
 static void reply_static(
     net_server *s,
-    const unsigned char *identity,
-    size_t identity_len,
+    const identity_t *id,
     const char *msg
 ) {
-    send_to_identity(s, identity, identity_len, msg);
+    send_to_identity(s, id, msg);
 }
 
 static int reply_joined(
     net_server *s,
-    const unsigned char *identity,
-    size_t identity_len,
+    const identity_t *id,
     int64_t room_id,
     int slot
 ) {
@@ -409,7 +446,7 @@ static int reply_joined(
     str_cat_int64(&out, slot);
     str_cat_char(&out, '\n');
 
-    int rc = send_to_identity(s, identity, identity_len, out.data);
+    int rc = send_to_identity(s, id, out.data);
     str_free(&out);
     return rc;
 }
@@ -437,17 +474,11 @@ int main(int argc, char **argv) {
 
     str_t msg;
     str_init(&msg);
-    unsigned char identity[ID_MAX];
-    size_t identity_len = 0;
+    identity_t identity;
+    identity_init(&identity);
 
     for (;;) {
-        int rc = recv_request(
-            s,
-            identity,
-            &identity_len,
-            sizeof(identity),
-            &msg
-        );
+        int rc = recv_request(s, &identity, &msg);
 
         if (rc == 0)
             continue;
@@ -459,7 +490,7 @@ int main(int argc, char **argv) {
 
         trim_eol(&msg);
 
-        conn_t *c = conn_by_identity(identity, identity_len);
+        conn_t *c = conn_by_identity(&identity);
 
         if (strncmp(msg.data, "LOGIN ", 6) == 0) {
             if (c != NULL) {
@@ -470,13 +501,13 @@ int main(int argc, char **argv) {
                 str_cat_char(&out, ' ');
                 str_cat_cstr(&out, c->name.data);
                 str_cat_char(&out, '\n');
-                reply_static(s, identity, identity_len, out.data);
+                reply_static(s, &identity, out.data);
                 str_free(&out);
                 continue;
             }
 
             if (conn_count >= MAX_CONN) {
-                reply_static(s, identity, identity_len, "ERR FULL\n");
+                reply_static(s, &identity, "ERR FULL\n");
                 continue;
             }
 
@@ -485,14 +516,14 @@ int main(int argc, char **argv) {
             scan_name(&name, msg.data + 6);
 
             if (name.len == 0) {
-                reply_static(s, identity, identity_len, "ERR BAD_NAME\n");
+                reply_static(s, &identity, "ERR BAD_NAME\n");
                 str_free(&name);
                 continue;
             }
 
             user *existing = user_bd_find_by_name(&users, name.data);
             if (existing != NULL && conn_by_uid(existing->id) != NULL) {
-                reply_static(s, identity, identity_len, "ERR NAME_BUSY\n");
+                reply_static(s, &identity, "ERR NAME_BUSY\n");
                 str_free(&name);
                 continue;
             }
@@ -500,12 +531,12 @@ int main(int argc, char **argv) {
             int64_t uid = user_login(
                 &users,
                 name.data,
-                identity,
-                identity_len
+                identity.data,
+                identity.len
             );
 
             if (uid == 0) {
-                reply_static(s, identity, identity_len, "ERR INTERNAL\n");
+                reply_static(s, &identity, "ERR INTERNAL\n");
                 str_free(&name);
                 continue;
             }
@@ -516,10 +547,13 @@ int main(int argc, char **argv) {
             c->uid = uid;
             c->slot = -1;
             c->room = 0;
-            c->identity_len = identity_len;
-            memcpy(c->identity, identity, identity_len);
             str_init(&c->name);
             str_cat_cstr(&c->name, name.data);
+
+            c->identity.cap = 0;
+            c->identity.len = 0;
+            c->identity.data = NULL;
+            identity_copy(&c->identity, identity.data, identity.len);
 
             str_t out;
             str_init(&out);
@@ -529,7 +563,7 @@ int main(int argc, char **argv) {
             str_cat_cstr(&out, name.data);
             str_cat_char(&out, '\n');
 
-            reply_static(s, identity, identity_len, out.data);
+            reply_static(s, &identity, out.data);
 
             str_free(&out);
             str_free(&name);
@@ -537,19 +571,19 @@ int main(int argc, char **argv) {
         }
 
         if (c == NULL) {
-            reply_static(s, identity, identity_len, "ERR LOGIN_FIRST\n");
+            reply_static(s, &identity, "ERR LOGIN_FIRST\n");
             continue;
         }
 
         if (str_equals(&msg, "CREATE")) {
             if (match_count >= MAX_MATCH) {
-                reply_static(s, identity, identity_len, "ERR FULL\n");
+                reply_static(s, &identity, "ERR FULL\n");
                 continue;
             }
 
             int64_t room_id = lobby_create(&lobbies);
             if (room_id == 0) {
-                reply_static(s, identity, identity_len, "ERR FULL\n");
+                reply_static(s, &identity, "ERR FULL\n");
                 continue;
             }
 
@@ -566,7 +600,7 @@ int main(int argc, char **argv) {
             str_cat_cstr(&out, "CREATED ");
             str_cat_int64(&out, room_id);
             str_cat_char(&out, '\n');
-            reply_static(s, identity, identity_len, out.data);
+            reply_static(s, &identity, out.data);
             str_free(&out);
             continue;
         }
@@ -582,14 +616,14 @@ int main(int argc, char **argv) {
             }
 
             str_cat_char(&out, '\n');
-            reply_static(s, identity, identity_len, out.data);
+            reply_static(s, &identity, out.data);
             str_free(&out);
             continue;
         }
 
         if (strncmp(msg.data, "JOIN ", 5) == 0) {
             if (c->room != 0) {
-                reply_static(s, identity, identity_len, "ERR ALREADY_IN_LOBBY\n");
+                reply_static(s, &identity, "ERR ALREADY_IN_LOBBY\n");
                 continue;
             }
 
@@ -598,28 +632,28 @@ int main(int argc, char **argv) {
 
             lobby *l = lobby_bd_find_by_id(&lobbies, room_id);
             if (l == NULL) {
-                reply_static(s, identity, identity_len, "ERR NO_LOBBY\n");
+                reply_static(s, &identity, "ERR NO_LOBBY\n");
                 continue;
             }
 
             int slot = room_add_user(&lobbies, room_id, c->uid);
             if (slot == -2) {
-                reply_static(s, identity, identity_len, "ERR FULL\n");
+                reply_static(s, &identity, "ERR FULL\n");
                 continue;
             }
             if (slot == -3) {
-                reply_static(s, identity, identity_len, "ERR ALREADY_IN_LOBBY\n");
+                reply_static(s, &identity, "ERR ALREADY_IN_LOBBY\n");
                 continue;
             }
             if (slot < 0) {
-                reply_static(s, identity, identity_len, "ERR NO_LOBBY\n");
+                reply_static(s, &identity, "ERR NO_LOBBY\n");
                 continue;
             }
 
             c->room = room_id;
             c->slot = slot;
 
-            reply_joined(s, identity, identity_len, room_id, slot);
+            reply_joined(s, &identity, room_id, slot);
 
             l = lobby_bd_find_by_id(&lobbies, room_id);
             if (l != NULL && l->users_count == 2) {
@@ -638,7 +672,7 @@ int main(int argc, char **argv) {
 
         if (strncmp(msg.data, "INVITE ", 7) == 0) {
             if (c->room == 0) {
-                reply_static(s, identity, identity_len, "ERR NO_LOBBY\n");
+                reply_static(s, &identity, "ERR NO_LOBBY\n");
                 continue;
             }
 
@@ -648,7 +682,7 @@ int main(int argc, char **argv) {
 
             user *u = user_bd_find_by_name(&users, to_name.data);
             if (u == NULL || conn_by_uid(u->id) == NULL) {
-                reply_static(s, identity, identity_len, "ERR NO_USER\n");
+                reply_static(s, &identity, "ERR NO_USER\n");
                 str_free(&to_name);
                 continue;
             }
@@ -665,7 +699,7 @@ int main(int argc, char **argv) {
             if (to != NULL)
                 send_to_conn(s, to, invite.data);
 
-            reply_static(s, identity, identity_len, "INVITE_SENT\n");
+            reply_static(s, &identity, "INVITE_SENT\n");
 
             str_free(&invite);
             str_free(&to_name);
@@ -674,7 +708,7 @@ int main(int argc, char **argv) {
 
         if (strncmp(msg.data, "MOVE ", 5) == 0) {
             if (c->room == 0) {
-                reply_static(s, identity, identity_len, "ERR NO_LOBBY\n");
+                reply_static(s, &identity, "ERR NO_LOBBY\n");
                 continue;
             }
 
@@ -683,7 +717,7 @@ int main(int argc, char **argv) {
             if (two_ints(msg.data + 5, &x, &y) != 2 ||
                 x < 0 || x >= GAME_FIELD_SIZE ||
                 y < 0 || y >= GAME_FIELD_SIZE) {
-                reply_static(s, identity, identity_len, "ERR BAD_MOVE\n");
+                reply_static(s, &identity, "ERR BAD_MOVE\n");
                 continue;
             }
 
@@ -691,12 +725,12 @@ int main(int argc, char **argv) {
             match_t *m = match_by_room(c->room);
 
             if (l == NULL || m == NULL || m->finished || l->users_count != 2) {
-                reply_static(s, identity, identity_len, "ERR NO_GAME\n");
+                reply_static(s, &identity, "ERR NO_GAME\n");
                 continue;
             }
 
             if (l->turn != c->slot) {
-                reply_static(s, identity, identity_len, "ERR NOT_YOUR_TURN\n");
+                reply_static(s, &identity, "ERR NOT_YOUR_TURN\n");
                 continue;
             }
 
@@ -717,7 +751,7 @@ int main(int argc, char **argv) {
             str_cat_int64(&reply, y);
             str_cat_char(&reply, '\n');
 
-            reply_static(s, identity, identity_len, reply.data);
+            reply_static(s, &identity, reply.data);
 
             str_t other;
             str_init(&other);
@@ -750,17 +784,20 @@ int main(int argc, char **argv) {
             c->room = 0;
             c->slot = -1;
 
-            reply_static(s, identity, identity_len, "BYE\n");
+            reply_static(s, &identity, "BYE\n");
             continue;
         }
 
-        reply_static(s, identity, identity_len, "ERR UNKNOWN_CMD\n");
+        reply_static(s, &identity, "ERR UNKNOWN_CMD\n");
     }
 
-    for (int i = 0; i < conn_count; i++)
+    for (int i = 0; i < conn_count; i++) {
         str_free(&conns[i].name);
+        identity_free(&conns[i].identity);
+    }
 
     str_free(&msg);
+    identity_free(&identity);
     server_destroy(s);
     user_bd_free(&users);
     lobby_bd_free(&lobbies);

@@ -16,15 +16,9 @@ typedef struct {
 } lobby_bd;
 
 void lobby_bd_init(lobby_bd *b);
-
 void lobby_bd_free(lobby_bd *b);
-
 int64_t lobby_create(lobby_bd *b);
-
 int64_t lobby_delete(lobby_bd *b, int64_t lobby_id);
-
 int64_t lobby_login(lobby_bd *b, int64_t user_id);
-
 void lobby_logout(lobby_bd *b, int64_t user_id);
-
 lobby *lobby_bd_find_by_id(lobby_bd *b, int64_t id);

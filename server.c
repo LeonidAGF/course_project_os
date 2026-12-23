@@ -31,6 +31,11 @@ int main(int argc, char **argv) {
     net_server *s = server_create(endpoint);
     if (s == NULL) {
         fprintf(stderr, "bind failed: %s\n", endpoint);
+
+        user_bd_free(&users);
+        lobby_bd_free(&lobbies);
+        conn_bd_free(&conns);
+        match_bd_free(&matches);
         return 1;
     }
 
@@ -55,6 +60,9 @@ int main(int argc, char **argv) {
         }
 
         trim_eol(&msg);
+        if (msg.data == NULL)
+            continue;
+
         conn_t *c = conn_bd_find_by_identity(&conns, &identity);
 
         if (strncmp(msg.data, "LOGIN ", 6) == 0) {
@@ -64,9 +72,9 @@ int main(int argc, char **argv) {
                 str_cat_cstr(&out, "LOGIN_OK ");
                 str_cat_int64(&out, c->uid);
                 str_cat_char(&out, ' ');
-                str_cat_cstr(&out, c->name.data);
+                if (c->name.data != NULL) str_cat_cstr(&out, c->name.data);
                 str_cat_char(&out, '\n');
-                reply_static(s, &identity, out.data);
+                if (out.data != NULL) reply_static(s, &identity, out.data);
                 str_free(&out);
                 continue;
             }
@@ -74,7 +82,7 @@ int main(int argc, char **argv) {
             str_t name;
             str_init(&name);
             scan_name(&name, msg.data + 6);
-            if (name.len == 0) {
+            if (name.len == 0 || name.data == NULL) {
                 reply_static(s, &identity, "ERR BAD_NAME\n");
                 str_free(&name);
                 continue;
@@ -104,7 +112,8 @@ int main(int argc, char **argv) {
             c->uid = uid;
             c->slot = -1;
             c->room = 0;
-            str_cat_cstr(&c->name, name.data);
+            if (name.data != NULL)
+                str_cat_cstr(&c->name, name.data);
             identity_copy(&c->identity, identity.data, identity.len);
 
             str_t out;
@@ -112,9 +121,11 @@ int main(int argc, char **argv) {
             str_cat_cstr(&out, "LOGIN_OK ");
             str_cat_int64(&out, uid);
             str_cat_char(&out, ' ');
-            str_cat_cstr(&out, name.data);
+            if (name.data != NULL)
+                str_cat_cstr(&out, name.data);
             str_cat_char(&out, '\n');
-            reply_static(s, &identity, out.data);
+            if (out.data != NULL)
+                reply_static(s, &identity, out.data);
             str_free(&out);
             str_free(&name);
             continue;
@@ -156,7 +167,8 @@ int main(int argc, char **argv) {
             str_cat_char(&out, ' ');
             str_cat_int(&out, slot);
             str_cat_char(&out, '\n');
-            reply_static(s, &identity, out.data);
+            if (out.data != NULL)
+                reply_static(s, &identity, out.data);
             str_free(&out);
             continue;
         }
@@ -169,13 +181,15 @@ int main(int argc, char **argv) {
                 lobby *l = &lobbies.lobbys[i];
                 if (l->users_count < 2) {
                     match_t *m = match_bd_find_by_room(&matches, l->id);
-                    if (m && m->finished) continue;
+                    if (m && m->finished)
+                        continue;
                     str_cat_char(&out, ' ');
                     str_cat_int64(&out, l->id);
                 }
             }
             str_cat_char(&out, '\n');
-            reply_static(s, &identity, out.data);
+            if (out.data != NULL)
+                reply_static(s, &identity, out.data);
             str_free(&out);
             continue;
         }
@@ -215,10 +229,11 @@ int main(int argc, char **argv) {
             str_cat_char(&joined, ' ');
             str_cat_int(&joined, slot);
             str_cat_char(&joined, '\n');
-            reply_static(s, &identity, joined.data);
+            if (joined.data != NULL)
+                reply_static(s, &identity, joined.data);
             str_free(&joined);
 
-            if (l->users_count == 2) {
+            if (l->users_count == 2 && m != NULL) {
                 for (int k = 0; k < 2; k++) {
                     conn_t *player_conn = conn_bd_find_by_uid(&conns, l->users[k]);
                     if (player_conn) {
@@ -237,7 +252,8 @@ int main(int argc, char **argv) {
                             }
                         }
                         str_cat_char(&start_msg, '\n');
-                        send_to_conn(s, player_conn, start_msg.data);
+                        if (start_msg.data != NULL)
+                            send_to_conn(s, player_conn, start_msg.data);
                         str_free(&start_msg);
                     }
                 }
@@ -253,6 +269,11 @@ int main(int argc, char **argv) {
             str_t to_name;
             str_init(&to_name);
             scan_name(&to_name, msg.data + 7);
+            if (to_name.data == NULL) {
+                reply_static(s, &identity, "ERR BAD_NAME\n");
+                str_free(&to_name);
+                continue;
+            }
             user *u = user_bd_find_by_name(&users, to_name.data);
             if (u == NULL || conn_bd_find_by_uid(&conns, u->id) == NULL) {
                 reply_static(s, &identity, "ERR NO_USER\n");
@@ -262,12 +283,14 @@ int main(int argc, char **argv) {
             str_t invite;
             str_init(&invite);
             str_cat_cstr(&invite, "INVITE ");
-            str_cat_cstr(&invite, c->name.data);
+            if (c->name.data != NULL)
+                str_cat_cstr(&invite, c->name.data);
             str_cat_char(&invite, ' ');
             str_cat_int64(&invite, c->room);
             str_cat_char(&invite, '\n');
             conn_t *to = conn_bd_find_by_uid(&conns, u->id);
-            if (to != NULL) send_to_conn(s, to, invite.data);
+            if (to != NULL && invite.data != NULL)
+                send_to_conn(s, to, invite.data);
             reply_static(s, &identity, "INVITE_SENT\n");
             str_free(&invite);
             str_free(&to_name);
@@ -298,15 +321,16 @@ int main(int argc, char **argv) {
             game_shot result = shoot(&m->board[1 - c->slot], x, y);
             const char *word = game_shot_name(result);
 
-            str_t reply;
-            str_init(&reply);
-            str_cat_cstr(&reply, word);
-            str_cat_char(&reply, ' ');
-            str_cat_int(&reply, x);
-            str_cat_char(&reply, ' ');
-            str_cat_int(&reply, y);
-            str_cat_char(&reply, '\n');
-            reply_static(s, &identity, reply.data);
+            str_t rep;
+            str_init(&rep);
+            str_cat_cstr(&rep, word);
+            str_cat_char(&rep, ' ');
+            str_cat_int(&rep, x);
+            str_cat_char(&rep, ' ');
+            str_cat_int(&rep, y);
+            str_cat_char(&rep, '\n');
+            if (rep.data != NULL)
+                reply_static(s, &identity, rep.data);
 
             str_t other;
             str_init(&other);
@@ -317,7 +341,8 @@ int main(int argc, char **argv) {
             str_cat_char(&other, ' ');
             str_cat_int(&other, y);
             str_cat_char(&other, '\n');
-            push_other(s, c->room, c->slot, other.data);
+            if (other.data != NULL)
+                push_other(s, c->room, c->slot, other.data);
 
             if (result == SHOT_WIN) {
                 m->finished = 1;
@@ -326,15 +351,16 @@ int main(int argc, char **argv) {
                 l->turn = 1 - c->slot;
             }
 
-            str_free(&reply);
+            str_free(&rep);
             str_free(&other);
             continue;
         }
 
         if (str_equals(&msg, "QUIT")) {
-            user_logout(&users, c->name.data);
+            if (c->name.data != NULL)
+                user_logout(&users, c->name.data);
             lobby_logout(&lobbies, c->uid);
-            size_t idx = c - conns.conns;
+            size_t idx = (size_t) (c - conns.conns);
             conn_bd_remove(&conns, idx);
             reply_static(s, &identity, "BYE\n");
             continue;

@@ -12,6 +12,7 @@ void read_line(str_t *line);
 void process_message(client_game_t *game, const char *msg);
 
 int drain(net_client *c, client_game_t *game);
+
 void send_simple(net_client *c, const char *text);
 
 void send_word_arg(net_client *c, const char *word, const char *arg);

@@ -3,6 +3,7 @@
 #include <string.h>
 
 void client_game_init(client_game_t *g) {
+    if (g == NULL) return;
     g->state = STATE_MENU;
     g->room_id = 0;
     g->my_slot = -1;
@@ -11,6 +12,7 @@ void client_game_init(client_game_t *g) {
 }
 
 void client_game_reset_boards(client_game_t *g) {
+    if (g == NULL) return;
     game_field_init(&g->my_board);
     game_field_init(&g->enemy_board);
     g->my_ships_left = GAME_FLEET_SHIPS;
@@ -18,33 +20,26 @@ void client_game_reset_boards(client_game_t *g) {
 }
 
 void client_game_print_boards(client_game_t *g) {
+    if (g == NULL) return;
     printf("\n");
-
 
     printf("        MY BOARD                        ENEMY BOARD\n");
 
     printf("    ");
-    for (int x = 0; x < GAME_FIELD_SIZE; x++)
-        printf("%d ", x);
+    for (int x = 0; x < GAME_FIELD_SIZE; x++) printf("%d ", x);
     printf("             ");
-    for (int x = 0; x < GAME_FIELD_SIZE; x++)
-        printf("%d ", x);
+    for (int x = 0; x < GAME_FIELD_SIZE; x++) printf("%d ", x);
     printf("\n");
 
     for (int y = 0; y < GAME_FIELD_SIZE; y++) {
-
         printf(" %d |", y);
         for (int x = 0; x < GAME_FIELD_SIZE; x++) {
             game_cell c = g->my_board.cells[y][x];
             char ch = '.';
-            if (c == CELL_SHIP)
-                ch = '#';
-            else if (c == CELL_HIT)
-                ch = 'X';
-            else if (c == CELL_MISS)
-                ch = 'o';
-            else if (c == CELL_SUNK)
-                ch = 'S';
+            if (c == CELL_SHIP) ch = '#';
+            else if (c == CELL_HIT) ch = 'X';
+            else if (c == CELL_MISS) ch = 'o';
+            else if (c == CELL_SUNK) ch = 'S';
             printf("%c ", ch);
         }
         printf("|        ");
@@ -53,12 +48,9 @@ void client_game_print_boards(client_game_t *g) {
         for (int x = 0; x < GAME_FIELD_SIZE; x++) {
             game_cell c = g->enemy_board.cells[y][x];
             char ch = '.';
-            if (c == CELL_HIT)
-                ch = 'X';
-            else if (c == CELL_MISS)
-                ch = 'o';
-            else if (c == CELL_SUNK)
-                ch = 'S';
+            if (c == CELL_HIT) ch = 'X';
+            else if (c == CELL_MISS) ch = 'o';
+            else if (c == CELL_SUNK) ch = 'S';
             printf("%c ", ch);
         }
         printf("|\n");

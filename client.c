@@ -22,6 +22,7 @@ typedef struct {
 InputState input_state;
 
 void *input_thread_func(void *arg) {
+    (void) arg;
     while (1) {
         str_t buf;
         str_init(&buf);
@@ -57,6 +58,7 @@ void *input_thread_func(void *arg) {
 }
 
 void process_command(net_client *c, client_game_t *game, const str_t *line_buf) {
+    if (c == NULL || game == NULL || line_buf == NULL) return;
     const char *data = (line_buf->data != NULL) ? line_buf->data : "";
 
     if (game->state == STATE_MENU) {
@@ -68,14 +70,12 @@ void process_command(net_client *c, client_game_t *game, const str_t *line_buf) 
             send_word_arg(c, "JOIN ", data + 5);
         else
             printf("Unknown command for menu.\n");
-    }
-    else if (game->state == STATE_LOBBY) {
+    } else if (game->state == STATE_LOBBY) {
         if (strncmp(data, "invite ", 7) == 0)
             send_word_arg(c, "INVITE ", data + 7);
         else
             printf("Unknown command for lobby.\n");
-    }
-    else if (game->state == STATE_PLAYING) {
+    } else if (game->state == STATE_PLAYING) {
         if (strncmp(data, "move ", 5) == 0 || (data[0] >= '0' && data[0] <= '9')) {
             if (!game->my_turn) {
                 printf("It's not your turn!\n");
@@ -90,11 +90,9 @@ void process_command(net_client *c, client_game_t *game, const str_t *line_buf) 
                     send_move(c, x, y);
                 else
                     printf("Coordinates must be 0-9.\n");
-            }
-            else
+            } else
                 printf("Invalid format. Use: MOVE X Y\n");
-        }
-        else {
+        } else {
             printf("Unknown command for game.\n");
         }
     }
@@ -103,7 +101,7 @@ void process_command(net_client *c, client_game_t *game, const str_t *line_buf) 
 int main(int argc, char **argv) {
     str_t endpoint_str;
     str_init(&endpoint_str);
-    const char *endpoint;
+    const char *endpoint = NULL;
 
     if (argc > 1) {
         endpoint = argv[1];
@@ -115,19 +113,32 @@ int main(int argc, char **argv) {
         while ((ch = getchar()) != EOF && ch != '\n') {
             if (ch == '\r')
                 continue;
-            str_cat_char(&endpoint_str, (char) ch);
+            if (!str_cat_char(&endpoint_str, (char) ch))
+                break;
         }
 
         if (endpoint_str.len == 0) {
-            str_cat_cstr(&endpoint_str, "127.0.0.1:1111");
+            if (!str_cat_cstr(&endpoint_str, "127.0.0.1:1111")) {
+                str_free(&endpoint_str);
+                return 1;
+            }
         }
 
         if (endpoint_str.data == NULL || strncmp(endpoint_str.data, "tcp://", 6) != 0) {
             str_t tmp;
             str_init(&tmp);
-            str_cat_cstr(&tmp, "tcp://");
-            if (endpoint_str.data)
-                str_cat_cstr(&tmp, endpoint_str.data);
+            if (!str_cat_cstr(&tmp, "tcp://")) {
+                str_free(&tmp);
+                str_free(&endpoint_str);
+                return 1;
+            }
+            if (endpoint_str.data) {
+                if (!str_cat_cstr(&tmp, endpoint_str.data)) {
+                    str_free(&tmp);
+                    str_free(&endpoint_str);
+                    return 1;
+                }
+            }
             str_free(&endpoint_str);
             endpoint_str = tmp;
         }
@@ -148,8 +159,15 @@ int main(int argc, char **argv) {
             break;
     }
 
-    if (login_name.len == 0) {
+    if (login_name.len == 0 || login_name.data == NULL) {
         fprintf(stderr, "Login cannot be empty\n");
+        str_free(&endpoint_str);
+        str_free(&login_name);
+        return 1;
+    }
+
+    if (endpoint == NULL) {
+        fprintf(stderr, "Endpoint is NULL\n");
         str_free(&endpoint_str);
         str_free(&login_name);
         return 1;
@@ -175,14 +193,22 @@ int main(int argc, char **argv) {
     input_state.has_line = 0;
 
     pthread_t tid;
-    pthread_create(&tid, NULL, input_thread_func, NULL);
+    if (pthread_create(&tid, NULL, input_thread_func, NULL) != 0) {
+        fprintf(stderr, "Failed to create input thread\n");
+        str_free(&input_state.line);
+        pthread_mutex_destroy(&input_state.lock);
+        client_destroy(c);
+        str_free(&login_name);
+        return 1;
+    }
+
+    pthread_detach(tid);
 
     str_t msg;
     str_init(&msg);
-    str_cat_cstr(&msg, "LOGIN ");
-    str_cat_cstr(&msg, login_name.data);
-    str_cat_char(&msg, '\n');
-    send_text(c, &msg);
+    if (str_cat_cstr(&msg, "LOGIN ") && str_cat_cstr(&msg, login_name.data) && str_cat_char(&msg, '\n')) {
+        send_text(c, &msg);
+    }
     str_free(&msg);
     str_free(&login_name);
 
@@ -201,11 +227,9 @@ int main(int argc, char **argv) {
                     printf("\nYour turn. Enter MOVE X Y (0-9) or 'quit': ");
                 else
                     printf("\nOpponent's turn. Waiting... ('quit' to exit): ");
-            }
-            else if (game.state == STATE_LOBBY) {
+            } else if (game.state == STATE_LOBBY) {
                 printf("\nIn lobby %lld. Commands: invite <name>, quit: ", (long long) game.room_id);
-            }
-            else {
+            } else {
                 printf("\nMenu: create | list | join <ID> | quit\n> ");
             }
             fflush(stdout);
@@ -223,7 +247,7 @@ int main(int argc, char **argv) {
 
             printf("\n");
 
-            if (str_equals(&line_buf, "quit") || str_equals(&line_buf, "q")) {
+            if (line_buf.data != NULL && (str_equals(&line_buf, "quit") || str_equals(&line_buf, "q"))) {
                 send_simple(c, "QUIT\n");
                 str_free(&line_buf);
                 break;
@@ -235,9 +259,6 @@ int main(int argc, char **argv) {
             pthread_mutex_unlock(&input_state.lock);
         }
     }
-
-    pthread_cancel(tid);
-    pthread_join(tid, NULL);
 
     str_free(&input_state.line);
     pthread_mutex_destroy(&input_state.lock);

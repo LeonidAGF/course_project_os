@@ -3,12 +3,12 @@
 #include <string.h>
 #include <zmq.h>
 
-static int set_int_opt(void *sock, int opt, int val) {
+int net_set_int_opt(void *sock, int opt, int val) {
     return zmq_setsockopt(sock, opt, &val, sizeof(val));
 }
 
 net_server *server_create(const char *endpoint) {
-    net_server *s = (net_server *)calloc(1, sizeof(net_server));
+    net_server *s = (net_server *) calloc(1, sizeof(net_server));
     if (s == NULL)
         return NULL;
     s->c = zmq_ctx_new();
@@ -22,8 +22,8 @@ net_server *server_create(const char *endpoint) {
         free(s);
         return NULL;
     }
-    set_int_opt(s->socket, ZMQ_LINGER, 0);
-    set_int_opt(s->socket, ZMQ_RCVTIMEO, -1);
+    net_set_int_opt(s->socket, ZMQ_LINGER, 0);
+    net_set_int_opt(s->socket, ZMQ_RCVTIMEO, -1);
     if (zmq_bind(s->socket, endpoint) != 0) {
         zmq_close(s->socket);
         zmq_ctx_destroy(s->c);
@@ -52,7 +52,7 @@ int server_reply(net_server *s, const unsigned char *identity, size_t identity_l
 }
 
 net_client *client_create(const char *endpoint, const char *identity_name) {
-    net_client *c = (net_client *)calloc(1, sizeof(net_client));
+    net_client *c = (net_client *) calloc(1, sizeof(net_client));
     if (c == NULL)
         return NULL;
     c->c = zmq_ctx_new();
@@ -66,8 +66,8 @@ net_client *client_create(const char *endpoint, const char *identity_name) {
         free(c);
         return NULL;
     }
-    set_int_opt(c->socket, ZMQ_LINGER, 0);
-    set_int_opt(c->socket, ZMQ_RCVTIMEO, -1);
+    net_set_int_opt(c->socket, ZMQ_LINGER, 0);
+    net_set_int_opt(c->socket, ZMQ_RCVTIMEO, -1);
     if (identity_name != NULL) {
         size_t n = strlen(identity_name);
         if (n > 255)

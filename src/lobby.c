@@ -3,7 +3,7 @@
 #include <stdlib.h>
 #include <string.h>
 
-static bool grow(lobby_bd *b) {
+bool lobby_grow(lobby_bd *b) {
     int64_t new_cap = b->capacity >= 4 ? b->capacity * 2 : 4;
     if (new_cap < b->size + 1)
         new_cap = b->size + 1;
@@ -15,14 +15,14 @@ static bool grow(lobby_bd *b) {
     return true;
 }
 
-static lobby *find_by_id(lobby_bd *b, int64_t id) {
+lobby *lobby_find_by_id_internal(lobby_bd *b, int64_t id) {
     for (int64_t i = 0; i < b->size; i++)
         if (b->lobbys[i].id == id)
             return &b->lobbys[i];
     return NULL;
 }
 
-static lobby *room_of_user(lobby_bd *b, int64_t user_id) {
+lobby *lobby_room_of_user(lobby_bd *b, int64_t user_id) {
     for (int64_t i = 0; i < b->size; i++)
         for (int k = 0; k < b->lobbys[i].users_count; k++)
             if (b->lobbys[i].users[k] == user_id)
@@ -52,7 +52,7 @@ void lobby_bd_free(lobby_bd *b) {
 int64_t lobby_create(lobby_bd *b) {
     if (b == NULL)
         return 0;
-    if ((b->size >= b->capacity || b->lobbys == NULL) && !grow(b))
+    if ((b->size >= b->capacity || b->lobbys == NULL) && !lobby_grow(b))
         return 0;
 
     lobby *l = &b->lobbys[b->size];
@@ -67,7 +67,7 @@ int64_t lobby_create(lobby_bd *b) {
 int64_t lobby_delete(lobby_bd *b, int64_t lobby_id) {
     if (b == NULL)
         return -1;
-    lobby *l = find_by_id(b, lobby_id);
+    lobby *l = lobby_find_by_id_internal(b, lobby_id);
     if (l == NULL)
         return -1;
     if (l->users_count != 0)
@@ -83,8 +83,7 @@ int64_t lobby_delete(lobby_bd *b, int64_t lobby_id) {
 int64_t lobby_login(lobby_bd *b, int64_t user_id) {
     if (b == NULL)
         return 0;
-
-    lobby *l = room_of_user(b, user_id);
+    lobby *l = lobby_room_of_user(b, user_id);
     if (l != NULL)
         return l->id;
 
@@ -110,7 +109,7 @@ int64_t lobby_login(lobby_bd *b, int64_t user_id) {
 void lobby_logout(lobby_bd *b, int64_t user_id) {
     if (b == NULL)
         return;
-    lobby *l = room_of_user(b, user_id);
+    lobby *l = lobby_room_of_user(b, user_id);
     if (l == NULL)
         return;
 
@@ -133,5 +132,5 @@ void lobby_logout(lobby_bd *b, int64_t user_id) {
 lobby *lobby_bd_find_by_id(lobby_bd *b, int64_t id) {
     if (b == NULL)
         return NULL;
-    return find_by_id(b, id);
+    return lobby_find_by_id_internal(b, id);
 }

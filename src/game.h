@@ -26,6 +26,19 @@ typedef struct {
 } map;
 
 void game_field_init(map *m);
+
 bool game_place_ship(map *f, int x, int y, int len, bool horiz);
+
 game_shot shoot(map *f, int x, int y);
+
 const char *game_shot_name(game_shot s);
+
+bool in_bounds(int x, int y);
+
+bool cell_is_buildable(const map *f, int x, int y);
+
+bool ship_fits(const map *f, int x, int y, int len, bool horiz);
+
+void ship_mark_sunk(map *f, int x, int y);
+
+int ship_alive_cells(const map *f, int x, int y);

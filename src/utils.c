@@ -3,6 +3,7 @@
 #include <string.h>
 #include <stdio.h>
 #include <stdint.h>
+#include <limits.h>
 
 void str_init(str_t *s) {
     if (s == NULL) return;
@@ -21,6 +22,7 @@ void str_free(str_t *s) {
 
 int str_reserve(str_t *s, size_t add) {
     if (s == NULL) return 0;
+    if (s->len >= SIZE_MAX - 1) return 0;
     if (add > SIZE_MAX - s->len - 1)
         return 0;
     size_t need = s->len + add + 1;
@@ -67,7 +69,8 @@ int str_cat_int(str_t *s, int value) {
         return 0;
     if (!str_reserve(s, (size_t) n))
         return 0;
-    snprintf(s->data + s->len, (size_t) (n + 1), "%d", value);
+    if (snprintf(s->data + s->len, (size_t) (n + 1), "%d", value) < 0)
+        return 0;
     s->len += (size_t) n;
     s->data[s->len] = '\0';
     return 1;
@@ -80,7 +83,8 @@ int str_cat_int64(str_t *s, int64_t value) {
         return 0;
     if (!str_reserve(s, (size_t) n))
         return 0;
-    snprintf(s->data + s->len, (size_t) (n + 1), "%lld", (long long) value);
+    if (snprintf(s->data + s->len, (size_t) (n + 1), "%lld", (long long) value) < 0)
+        return 0;
     s->len += (size_t) n;
     s->data[s->len] = '\0';
     return 1;
@@ -114,7 +118,11 @@ void scan_int64(const char *p, int64_t *out) {
         p++;
     }
     while (*p >= '0' && *p <= '9') {
-        value = value * 10 + (*p - '0');
+        int digit = *p - '0';
+        if (value > (INT64_MAX - digit) / 10)
+            value = INT64_MAX;
+        else
+            value = value * 10 + digit;
         have = 1;
         p++;
     }
@@ -131,7 +139,11 @@ int two_ints(const char *p, int *a, int *b) {
         if (ch == '\0')
             break;
         if (ch >= '0' && ch <= '9') {
-            value = value * 10 + (ch - '0');
+            int digit = ch - '0';
+            if (value > (INT_MAX - digit) / 10)
+                value = INT_MAX;
+            else
+                value = value * 10 + digit;
             have = 1;
         } else if (ch == '-' && !have) {
             sign = -1;

@@ -14,7 +14,7 @@ int recv_request(net_server *s, identity_t *id, str_t *msg) {
     msg->len = 0;
     if (msg->data != NULL) msg->data[0] = '\0';
 
-    zmq_msg_init(&frame);
+    if (zmq_msg_init(&frame) != 0) return -1;
     rc = zmq_msg_recv(&frame, s->socket, 0);
     if (rc < 0) {
         zmq_msg_close(&frame);
@@ -28,7 +28,7 @@ int recv_request(net_server *s, identity_t *id, str_t *msg) {
     }
     zmq_msg_close(&frame);
 
-    zmq_msg_init(&frame);
+    if (zmq_msg_init(&frame) != 0) return -1;
     rc = zmq_msg_recv(&frame, s->socket, 0);
     if (rc < 0) {
         zmq_msg_close(&frame);
@@ -46,7 +46,7 @@ int recv_request(net_server *s, identity_t *id, str_t *msg) {
     if (zmq_getsockopt(s->socket, ZMQ_RCVMORE, &more, &more_size) != 0) more = 0;
 
     while (more) {
-        zmq_msg_init(&frame);
+        if (zmq_msg_init(&frame) != 0) return -1;
         rc = zmq_msg_recv(&frame, s->socket, 0);
         if (rc < 0) {
             zmq_msg_close(&frame);
@@ -87,6 +87,7 @@ int room_add_user(lobby_bd *b, int64_t room_id, int64_t uid) {
     if (b == NULL) return -1;
     lobby *l = lobby_bd_find_by_id(b, room_id);
     if (l == NULL) return -1;
+    if (l->users_count < 0 || l->users_count > 2) return -2;
     for (int k = 0; k < l->users_count; k++)
         if (l->users[k] == uid) return -3;
     if (l->users_count >= 2) return -2;
@@ -99,6 +100,7 @@ int room_add_user(lobby_bd *b, int64_t room_id, int64_t uid) {
 
 void push_other(net_server *s, int64_t room_id, int slot, const char *msg) {
     if (s == NULL || msg == NULL) return;
+    if (slot < 0 || slot > 1) return;
     lobby *l = lobby_bd_find_by_id(&lobbies, room_id);
     if (l == NULL || l->users_count != 2) return;
     int other = 1 - slot;

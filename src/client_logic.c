@@ -18,11 +18,11 @@ int recv_one(net_client *c, str_t *msg, int timeout_ms) {
     if (msg->data != NULL) msg->data[0] = '\0';
 
     if (timeout_ms >= 0) {
-        if (zmq_setsockopt(c->socket, ZMQ_RCVTIMEO, &timeout_ms, sizeof(timeout_ms)) != 0) {
-        }
+        if (zmq_setsockopt(c->socket, ZMQ_RCVTIMEO, &timeout_ms, sizeof(timeout_ms)) != 0)
+            return -1;
     }
 
-    zmq_msg_init(&frame);
+    if (zmq_msg_init(&frame) != 0) return -1;
     int rc = zmq_msg_recv(&frame, c->socket, 0);
     if (rc < 0) {
         zmq_msg_close(&frame);
@@ -77,8 +77,8 @@ void process_message(client_game_t *game, const char *msg) {
             game->my_turn = (turn_slot == my_slot);
             client_game_reset_boards(game);
             int idx = 0;
-            for (int y = 0; y < 10; y++) {
-                for (int x = 0; x < 10; x++) {
+            for (int y = 0; y < GAME_FIELD_SIZE; y++) {
+                for (int x = 0; x < GAME_FIELD_SIZE; x++) {
                     if (board_str[idx] == '1')
                         game->my_board.cells[y][x] = CELL_SHIP;
                     else
@@ -96,7 +96,7 @@ void process_message(client_game_t *game, const char *msg) {
                strncmp(msg, "WIN", 3) == 0) {
         int x = 0, y = 0;
         char res[10] = {0};
-        if (sscanf(msg, "%9s %d %d", res, &x, &y) == 3 && x >= 0 && x < 10 && y >= 0 && y < 10) {
+        if (sscanf(msg, "%9s %d %d", res, &x, &y) == 3 && in_bounds(x, y)) {
             if (strcmp(res, "HIT") == 0) game->enemy_board.cells[y][x] = CELL_HIT;
             else if (strcmp(res, "MISS") == 0) {
                 game->enemy_board.cells[y][x] = CELL_MISS;
@@ -119,7 +119,7 @@ void process_message(client_game_t *game, const char *msg) {
     } else if (strncmp(msg, "OPP_", 4) == 0) {
         int x = 0, y = 0;
         char res[10] = {0};
-        if (sscanf(msg + 4, "%9s %d %d", res, &x, &y) == 3 && x >= 0 && x < 10 && y >= 0 && y < 10) {
+        if (sscanf(msg + 4, "%9s %d %d", res, &x, &y) == 3 && in_bounds(x, y)) {
             if (strcmp(res, "HIT") == 0) game->my_board.cells[y][x] = CELL_HIT;
             else if (strcmp(res, "MISS") == 0) {
                 game->my_board.cells[y][x] = CELL_MISS;
@@ -202,8 +202,8 @@ void send_move(net_client *c, int x, int y) {
     if (c == NULL) return;
     str_t msg;
     str_init(&msg);
-    if (!str_cat_cstr(&msg, "MOVE ") || !str_cat_int(&msg, x) || !str_cat_char(&msg, ' ') || !str_cat_int(&msg, y) || !
-        str_cat_char(&msg, '\n')) {
+    if (!str_cat_cstr(&msg, "MOVE ") || !str_cat_int(&msg, x) || !str_cat_char(&msg, ' ') || !str_cat_int(&msg, y) ||
+        !str_cat_char(&msg, '\n')) {
         str_free(&msg);
         return;
     }

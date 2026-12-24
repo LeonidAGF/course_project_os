@@ -12,7 +12,7 @@ void user_bd_init(user_bd *b) {
     b->capacity = 1;
     b->size = 0;
     b->next_id = 1;
-    b->users = (user *) malloc(b->capacity * sizeof(user));
+    b->users = (user *) malloc((size_t) b->capacity * sizeof(user));
     if (b->users == NULL)
         b->capacity = 0;
 }
@@ -21,7 +21,9 @@ void user_bd_free(user_bd *b) {
     if (b == NULL) return;
     for (size_t i = 0; i < (size_t) b->size; i++) {
         free(b->users[i].name);
+        b->users[i].name = NULL;
         free(b->users[i].identity);
+        b->users[i].identity = NULL;
     }
     free(b->users);
     b->users = NULL;
@@ -41,39 +43,49 @@ int64_t user_login(user_bd *b, const char *name, const unsigned char *identity, 
             u->identity = tmp;
             u->identity_cap = identity_len;
         }
-        memcpy(u->identity, identity, identity_len);
+        if (identity_len > 0)
+            memcpy(u->identity, identity, identity_len);
         u->identity_len = identity_len;
         return u->id;
     }
 
     if ((b->size >= b->capacity || b->users == NULL)) {
-        int64_t new_cap = b->capacity >= 1 ? b->capacity * 2 : 1;
+        int64_t new_cap;
+        if (b->capacity < 1)
+            new_cap = 1;
+        else if (b->capacity > INT64_MAX / 2)
+            return 0;
+        else
+            new_cap = b->capacity * 2;
+        if ((size_t) new_cap > SIZE_MAX / sizeof(user)) return 0;
         user *tmp = (user *) realloc(b->users, (size_t) new_cap * sizeof(user));
         if (tmp == NULL) return 0;
         b->users = tmp;
         b->capacity = new_cap;
     }
 
-    char *name_copy = (char *) malloc(strlen(name) + 1);
+    size_t name_len = strlen(name);
+    char *name_copy = (char *) malloc(name_len + 1);
     if (name_copy == NULL) return 0;
 
     int64_t id = b->next_id++;
-    strcpy(name_copy, name);
+    memcpy(name_copy, name, name_len + 1);
 
     user *slot = &b->users[b->size];
     slot->id = id;
     slot->name = name_copy;
+    slot->identity = NULL;
     slot->identity_len = identity_len;
     slot->identity_cap = identity_len;
     if (identity_len > 0) {
         slot->identity = (unsigned char *) malloc(identity_len);
         if (slot->identity == NULL) {
             free(name_copy);
+            slot->name = NULL;
+            slot->id = 0;
             return 0;
         }
         memcpy(slot->identity, identity, identity_len);
-    } else {
-        slot->identity = NULL;
     }
     b->size++;
     return id;

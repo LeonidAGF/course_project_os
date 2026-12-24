@@ -138,6 +138,6 @@ const char *game_shot_name(game_shot s) {
     static const char *names[] = {
         [SHOT_ALREADY] = "ALREADY", [SHOT_MISS] = "MISS", [SHOT_HIT] = "HIT", [SHOT_SUNK] = "SUNK", [SHOT_WIN] = "WIN"
     };
-    if (s < 0 || s >= (int) (sizeof(names) / sizeof(names[0]))) return "UNKNOWN";
+    if ((unsigned) s >= (unsigned) (sizeof(names) / sizeof(names[0]))) return "UNKNOWN";
     return names[s];
 }

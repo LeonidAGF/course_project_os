@@ -40,7 +40,16 @@ int main(int argc, char **argv) {
     }
 
     int timeout = 100;
-    zmq_setsockopt(s->socket, ZMQ_RCVTIMEO, &timeout, sizeof(timeout));
+    if (zmq_setsockopt(s->socket, ZMQ_RCVTIMEO, &timeout, sizeof(timeout)) != 0) {
+        fprintf(stderr, "setsockopt failed\n");
+
+        server_destroy(s);
+        user_bd_free(&users);
+        lobby_bd_free(&lobbies);
+        conn_bd_free(&conns);
+        match_bd_free(&matches);
+        return 1;
+    }
 
     printf("server on %s\n", endpoint);
     fflush(stdout);
@@ -69,12 +78,10 @@ int main(int argc, char **argv) {
             if (c != NULL) {
                 str_t out;
                 str_init(&out);
-                str_cat_cstr(&out, "LOGIN_OK ");
-                str_cat_int64(&out, c->uid);
-                str_cat_char(&out, ' ');
-                if (c->name.data != NULL) str_cat_cstr(&out, c->name.data);
-                str_cat_char(&out, '\n');
-                if (out.data != NULL) reply_static(s, &identity, out.data);
+                if (str_cat_cstr(&out, "LOGIN_OK ") && str_cat_int64(&out, c->uid) && str_cat_char(&out, ' ') &&
+                    (c->name.data == NULL || str_cat_cstr(&out, c->name.data)) && str_cat_char(&out, '\n') &&
+                    out.data != NULL)
+                    reply_static(s, &identity, out.data);
                 str_free(&out);
                 continue;
             }
@@ -112,19 +119,17 @@ int main(int argc, char **argv) {
             c->uid = uid;
             c->slot = -1;
             c->room = 0;
-            if (name.data != NULL)
-                str_cat_cstr(&c->name, name.data);
-            identity_copy(&c->identity, identity.data, identity.len);
+            if (!str_cat_cstr(&c->name, name.data) || !identity_copy(&c->identity, identity.data, identity.len)) {
+                conn_bd_remove(&conns, (size_t) (c - conns.conns));
+                reply_static(s, &identity, "ERR INTERNAL\n");
+                str_free(&name);
+                continue;
+            }
 
             str_t out;
             str_init(&out);
-            str_cat_cstr(&out, "LOGIN_OK ");
-            str_cat_int64(&out, uid);
-            str_cat_char(&out, ' ');
-            if (name.data != NULL)
-                str_cat_cstr(&out, name.data);
-            str_cat_char(&out, '\n');
-            if (out.data != NULL)
+            if (str_cat_cstr(&out, "LOGIN_OK ") && str_cat_int64(&out, uid) && str_cat_char(&out, ' ') &&
+                str_cat_cstr(&out, name.data) && str_cat_char(&out, '\n') && out.data != NULL)
                 reply_static(s, &identity, out.data);
             str_free(&out);
             str_free(&name);
@@ -162,12 +167,8 @@ int main(int argc, char **argv) {
 
             str_t out;
             str_init(&out);
-            str_cat_cstr(&out, "CREATED ");
-            str_cat_int64(&out, room_id);
-            str_cat_char(&out, ' ');
-            str_cat_int(&out, slot);
-            str_cat_char(&out, '\n');
-            if (out.data != NULL)
+            if (str_cat_cstr(&out, "CREATED ") && str_cat_int64(&out, room_id) && str_cat_char(&out, ' ') &&
+                str_cat_int(&out, slot) && str_cat_char(&out, '\n') && out.data != NULL)
                 reply_static(s, &identity, out.data);
             str_free(&out);
             continue;
@@ -176,20 +177,20 @@ int main(int argc, char **argv) {
         if (str_equals(&msg, "LIST")) {
             str_t out;
             str_init(&out);
-            str_cat_cstr(&out, "LOBBY_LIST");
-            for (int64_t i = 0; i < lobbies.size; i++) {
-                lobby *l = &lobbies.lobbys[i];
-                if (l->users_count < 2) {
-                    match_t *m = match_bd_find_by_room(&matches, l->id);
-                    if (m && m->finished)
-                        continue;
-                    str_cat_char(&out, ' ');
-                    str_cat_int64(&out, l->id);
+            if (str_cat_cstr(&out, "LOBBY_LIST")) {
+                for (int64_t i = 0; lobbies.lobbys != NULL && i < lobbies.size; i++) {
+                    lobby *l = &lobbies.lobbys[i];
+                    if (l->users_count < 2) {
+                        match_t *m = match_bd_find_by_room(&matches, l->id);
+                        if (m && m->finished)
+                            continue;
+                        if (!str_cat_char(&out, ' ') || !str_cat_int64(&out, l->id))
+                            break;
+                    }
                 }
+                if (str_cat_char(&out, '\n') && out.data != NULL)
+                    reply_static(s, &identity, out.data);
             }
-            str_cat_char(&out, '\n');
-            if (out.data != NULL)
-                reply_static(s, &identity, out.data);
             str_free(&out);
             continue;
         }
@@ -224,12 +225,8 @@ int main(int argc, char **argv) {
 
             str_t joined;
             str_init(&joined);
-            str_cat_cstr(&joined, "JOINED ");
-            str_cat_int64(&joined, room_id);
-            str_cat_char(&joined, ' ');
-            str_cat_int(&joined, slot);
-            str_cat_char(&joined, '\n');
-            if (joined.data != NULL)
+            if (str_cat_cstr(&joined, "JOINED ") && str_cat_int64(&joined, room_id) && str_cat_char(&joined, ' ') &&
+                str_cat_int(&joined, slot) && str_cat_char(&joined, '\n') && joined.data != NULL)
                 reply_static(s, &identity, joined.data);
             str_free(&joined);
 
@@ -239,20 +236,16 @@ int main(int argc, char **argv) {
                     if (player_conn) {
                         str_t start_msg;
                         str_init(&start_msg);
-                        str_cat_cstr(&start_msg, "STARTED ");
-                        str_cat_int64(&start_msg, room_id);
-                        str_cat_char(&start_msg, ' ');
-                        str_cat_int(&start_msg, k);
-                        str_cat_char(&start_msg, ' ');
-                        str_cat_int(&start_msg, l->turn);
-                        str_cat_char(&start_msg, ' ');
-                        for (int y = 0; y < 10; y++) {
-                            for (int x = 0; x < 10; x++) {
-                                str_cat_char(&start_msg, m->board[k].cells[y][x] == CELL_SHIP ? '1' : '0');
+                        int ok = str_cat_cstr(&start_msg, "STARTED ") && str_cat_int64(&start_msg, room_id) &&
+                                 str_cat_char(&start_msg, ' ') && str_cat_int(&start_msg, k) &&
+                                 str_cat_char(&start_msg, ' ') && str_cat_int(&start_msg, l->turn) &&
+                                 str_cat_char(&start_msg, ' ');
+                        for (int y = 0; ok && y < 10; y++) {
+                            for (int x = 0; ok && x < 10; x++) {
+                                ok = str_cat_char(&start_msg, m->board[k].cells[y][x] == CELL_SHIP ? '1' : '0');
                             }
                         }
-                        str_cat_char(&start_msg, '\n');
-                        if (start_msg.data != NULL)
+                        if (ok && str_cat_char(&start_msg, '\n') && start_msg.data != NULL)
                             send_to_conn(s, player_conn, start_msg.data);
                         str_free(&start_msg);
                     }
@@ -282,15 +275,13 @@ int main(int argc, char **argv) {
             }
             str_t invite;
             str_init(&invite);
-            str_cat_cstr(&invite, "INVITE ");
-            if (c->name.data != NULL)
-                str_cat_cstr(&invite, c->name.data);
-            str_cat_char(&invite, ' ');
-            str_cat_int64(&invite, c->room);
-            str_cat_char(&invite, '\n');
-            conn_t *to = conn_bd_find_by_uid(&conns, u->id);
-            if (to != NULL && invite.data != NULL)
-                send_to_conn(s, to, invite.data);
+            if (str_cat_cstr(&invite, "INVITE ") &&
+                (c->name.data == NULL || str_cat_cstr(&invite, c->name.data)) && str_cat_char(&invite, ' ') &&
+                str_cat_int64(&invite, c->room) && str_cat_char(&invite, '\n')) {
+                conn_t *to = conn_bd_find_by_uid(&conns, u->id);
+                if (to != NULL && invite.data != NULL)
+                    send_to_conn(s, to, invite.data);
+            }
             reply_static(s, &identity, "INVITE_SENT\n");
             str_free(&invite);
             str_free(&to_name);
@@ -313,6 +304,10 @@ int main(int argc, char **argv) {
                 reply_static(s, &identity, "ERR NO_GAME\n");
                 continue;
             }
+            if (c->slot < 0 || c->slot > 1) {
+                reply_static(s, &identity, "ERR NO_GAME\n");
+                continue;
+            }
             if (l->turn != c->slot) {
                 reply_static(s, &identity, "ERR NOT_YOUR_TURN\n");
                 continue;
@@ -323,25 +318,15 @@ int main(int argc, char **argv) {
 
             str_t rep;
             str_init(&rep);
-            str_cat_cstr(&rep, word);
-            str_cat_char(&rep, ' ');
-            str_cat_int(&rep, x);
-            str_cat_char(&rep, ' ');
-            str_cat_int(&rep, y);
-            str_cat_char(&rep, '\n');
-            if (rep.data != NULL)
+            if (str_cat_cstr(&rep, word) && str_cat_char(&rep, ' ') && str_cat_int(&rep, x) &&
+                str_cat_char(&rep, ' ') && str_cat_int(&rep, y) && str_cat_char(&rep, '\n') && rep.data != NULL)
                 reply_static(s, &identity, rep.data);
 
             str_t other;
             str_init(&other);
-            str_cat_cstr(&other, "OPP_");
-            str_cat_cstr(&other, word);
-            str_cat_char(&other, ' ');
-            str_cat_int(&other, x);
-            str_cat_char(&other, ' ');
-            str_cat_int(&other, y);
-            str_cat_char(&other, '\n');
-            if (other.data != NULL)
+            if (str_cat_cstr(&other, "OPP_") && str_cat_cstr(&other, word) && str_cat_char(&other, ' ') &&
+                str_cat_int(&other, x) && str_cat_char(&other, ' ') && str_cat_int(&other, y) &&
+                str_cat_char(&other, '\n') && other.data != NULL)
                 push_other(s, c->room, c->slot, other.data);
 
             if (result == SHOT_WIN) {

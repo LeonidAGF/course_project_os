@@ -188,7 +188,12 @@ int main(int argc, char **argv) {
     client_game_t game;
     client_game_init(&game);
 
-    pthread_mutex_init(&input_state.lock, NULL);
+    if (pthread_mutex_init(&input_state.lock, NULL) != 0) {
+        fprintf(stderr, "Failed to init input mutex\n");
+        client_destroy(c);
+        str_free(&login_name);
+        return 1;
+    }
     str_init(&input_state.line);
     input_state.has_line = 0;
 
@@ -202,12 +207,15 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    pthread_detach(tid);
+    if (pthread_detach(tid) != 0) {
+        fprintf(stderr, "Failed to detach input thread\n");
+    }
 
     str_t msg;
     str_init(&msg);
     if (str_cat_cstr(&msg, "LOGIN ") && str_cat_cstr(&msg, login_name.data) && str_cat_char(&msg, '\n')) {
-        send_text(c, &msg);
+        if (send_text(c, &msg) < 0)
+            printf("send failed\n");
     }
     str_free(&msg);
     str_free(&login_name);
@@ -260,8 +268,10 @@ int main(int argc, char **argv) {
         }
     }
 
+    pthread_mutex_lock(&input_state.lock);
     str_free(&input_state.line);
-    pthread_mutex_destroy(&input_state.lock);
+    input_state.has_line = 0;
+    pthread_mutex_unlock(&input_state.lock);
 
     client_destroy(c);
     return 0;

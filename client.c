@@ -21,13 +21,20 @@ typedef struct {
 
 InputState input_state;
 
+static void input_cleanup(void *arg) {
+    str_t *buf = (str_t *) arg;
+    if (buf != NULL)
+        str_free(buf);
+}
+
 void *input_thread_func(void *arg) {
     (void) arg;
-    while (1) {
-        str_t buf;
-        str_init(&buf);
+    str_t buf;
+    str_init(&buf);
+    pthread_cleanup_push(input_cleanup, &buf);
 
-        int ch;
+    while (1) {
+        int ch = 0;
 
         while ((ch = getchar()) != EOF) {
             if (ch == '\n') {
@@ -42,7 +49,6 @@ void *input_thread_func(void *arg) {
         }
 
         if (ch == EOF && buf.len == 0) {
-            str_free(&buf);
             break;
         }
 
@@ -53,7 +59,11 @@ void *input_thread_func(void *arg) {
         input_state.line = buf;
         input_state.has_line = 1;
         pthread_mutex_unlock(&input_state.lock);
+
+        str_init(&buf);
     }
+
+    pthread_cleanup_pop(1);
     return NULL;
 }
 
@@ -207,10 +217,6 @@ int main(int argc, char **argv) {
         return 1;
     }
 
-    if (pthread_detach(tid) != 0) {
-        fprintf(stderr, "Failed to detach input thread\n");
-    }
-
     str_t msg;
     str_init(&msg);
     if (str_cat_cstr(&msg, "LOGIN ") && str_cat_cstr(&msg, login_name.data) && str_cat_char(&msg, '\n')) {
@@ -268,10 +274,15 @@ int main(int argc, char **argv) {
         }
     }
 
-    pthread_mutex_lock(&input_state.lock);
+    if (pthread_cancel(tid) != 0) {
+        fprintf(stderr, "Failed to stop input thread\n");
+    }
+    if (pthread_join(tid, NULL) != 0) {
+        fprintf(stderr, "Failed to join input thread\n");
+    }
+
     str_free(&input_state.line);
-    input_state.has_line = 0;
-    pthread_mutex_unlock(&input_state.lock);
+    pthread_mutex_destroy(&input_state.lock);
 
     client_destroy(c);
     return 0;
